@@ -1,27 +1,21 @@
-// Binomen: one animal a day. Show its scientific name, guess the common name.
+// Binomen: one animal a day. Show its scientific name and four photos; pick the right one.
 
 const LAUNCH = "2026-12-09";       // puzzle #1
-const SEED = 0x5eed1e;             // fixed so everyone gets the same order
-const MAX_GUESSES = 6;
-const STORAGE_KEY = "binomen:v1";
-const BLUR_PX = [26, 18, 12, 8, 4, 2]; // by number of wrong guesses so far
-const HINTS = [
+const SEED = 0x5eed1e;             // fixed so everyone gets the same animals
+const STORAGE_KEY = "binomen:v2";
+const LETTERS = ["A", "B", "C", "D"];
+const MAX_TRIES = 2;                // photos only, then photos with common names
+const PHOTO_WIDTH = 500;           // a standard Wikimedia thumbnail width
+const DETAILS = [
   { key: "class", label: "Class", taxon: true },
   { key: "order", label: "Order", taxon: true },
   { key: "family", label: "Family", taxon: true },
   { key: "region", label: "Region" },
-  { key: "first", label: "Starts with" },
 ];
-const RANKS = ["class", "order", "family"];
 
 const $ = (id) => document.getElementById(id);
 
 // ---------------------------------------------------------------- utilities
-
-/** Lowercase, strip accents and everything but letters/digits (same rule as tools/validate.py). */
-export function normalize(text) {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-}
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -33,14 +27,13 @@ function mulberry32(seed) {
   };
 }
 
-function shuffledIndices(n, seed) {
-  const idx = Array.from({ length: n }, (_, i) => i);
-  const rnd = mulberry32(seed);
-  for (let i = n - 1; i > 0; i--) {
+function shuffle(list, rnd) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));
-    [idx[i], idx[j]] = [idx[j], idx[i]];
+    [out[i], out[j]] = [out[j], out[i]];
   }
-  return idx;
+  return out;
 }
 
 /** Days since 1970-01-01 for a calendar date, ignoring time zones. */
@@ -58,13 +51,35 @@ function todayLocal() {
   return { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() };
 }
 
+/** The day's animal: a seeded shuffle of the list, reshuffled each time the list is used up. */
 function puzzleFor(date, animals) {
   const launch = parseISODate(LAUNCH);
   const index = Math.max(0, dayNumber(date.y, date.m, date.d) - dayNumber(launch.y, launch.m, launch.d));
   const n = animals.length;
-  const cycle = Math.floor(index / n);
-  const order = shuffledIndices(n, SEED + cycle);
-  return { number: index + 1, animal: animals[order[index % n]] };
+  const order = shuffle(animals, mulberry32(SEED + Math.floor(index / n)));
+  return { number: index + 1, animal: order[index % n] };
+}
+
+/**
+ * Three wrong options for the day: a relative from the same order (when there is one),
+ * one from the same class, and one from anywhere. Also returns spares, in a fixed order,
+ * to stand in for an option whose photo can't be loaded.
+ */
+function pickOptions(number, answer, animals) {
+  const rnd = mulberry32((SEED ^ Math.imul(number, 2654435761)) >>> 0);
+  const others = shuffle(animals.filter((a) => a !== answer), rnd);
+  const picks = [];
+  const take = (list) => {
+    const a = list.find((x) => !picks.includes(x));
+    if (a) picks.push(a);
+  };
+  take(others.filter((a) => a.order === answer.order));
+  take(others.filter((a) => a.class === answer.class && a.order !== answer.order));
+  while (picks.length < 3) take(others);
+  return {
+    options: shuffle([answer, ...picks], rnd),
+    spares: others.filter((a) => !picks.includes(a)),
+  };
 }
 
 // ---------------------------------------------------------------- storage
@@ -78,71 +93,72 @@ function loadStore() {
 }
 
 function emptyStats() {
-  return { played: 0, wins: 0, streak: 0, maxStreak: 0, lastWin: 0, dist: [0, 0, 0, 0, 0, 0] };
+  return { played: 0, wins: 0, streak: 0, maxStreak: 0, lastWin: 0, dist: [0, 0] };
 }
 
-// ---------------------------------------------------------------- game
+// ---------------------------------------------------------------- game state
 
 const state = {
   animals: [],
-  byName: new Map(),     // normalized name -> animal
-  names: [],             // [{ label, key, animal }] for suggestions
-  puzzle: null,          // { number, animal }
-  guesses: [],           // scientific names, or null for a skip
-  status: "playing",     // playing | won | lost
+  puzzle: null,       // { number, animal }
+  options: [],        // [{ animal, wiki }] in display order
+  selected: -1,       // index the player has tapped but not locked in
+  picks: [],          // scientific names locked in, in order (at most MAX_TRIES)
   stats: emptyStats(),
-  persist: true,         // false when ?date= is used for testing
-  wiki: null,
+  persist: true,      // false when ?date= is used for testing
 };
+
+const answer = () => state.puzzle.animal;
+const won = () => state.picks.includes(answer().scientific);
+const done = () => won() || state.picks.length >= MAX_TRIES;
 
 function save() {
   if (!state.persist) return;
   const store = loadStore();
   store.game = {
     puzzle: state.puzzle.number,
-    answer: state.puzzle.animal.scientific,
-    guesses: state.guesses,
-    status: state.status,
+    answer: answer().scientific,
+    options: state.options.map((o) => o.animal.scientific),
+    picks: state.picks,
   };
   store.stats = state.stats;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
 }
 
-const answer = () => state.puzzle.animal;
-const wrongCount = () => state.guesses.filter((g) => g !== answer().scientific).length;
-const finished = () => state.status !== "playing";
-const animalBySci = (sci) => state.animals.find((a) => a.scientific === sci);
-
-function submitGuess(animal) {
-  if (finished()) return;
-  if (animal && state.guesses.includes(animal.scientific)) {
-    toast("You already guessed that one");
-    return;
-  }
-  state.guesses.push(animal ? animal.scientific : null);
-  const won = animal && animal.scientific === answer().scientific;
-  if (won) finish("won");
-  else if (state.guesses.length >= MAX_GUESSES) finish("lost");
-  save();
-  render({ fresh: true });
-  if (finished()) setTimeout(() => $("result").scrollIntoView({ behavior: "smooth", block: "nearest" }), 350);
+function select(i) {
+  if (done() || !state.options[i] || state.picks.includes(state.options[i].animal.scientific)) return;
+  state.selected = i;
+  render();
 }
 
-function finish(status) {
-  state.status = status;
-  if (!state.persist) return;
-  const s = state.stats;
-  const n = state.puzzle.number;
-  s.played += 1;
-  if (status === "won") {
-    s.wins += 1;
-    s.streak = s.lastWin === n - 1 ? s.streak + 1 : 1;
-    s.lastWin = n;
-    s.maxStreak = Math.max(s.maxStreak, s.streak);
-    s.dist[state.guesses.length - 1] += 1;
-  } else {
-    s.streak = 0;
+function lockIn() {
+  if (done() || state.selected < 0) return;
+  state.picks.push(state.options[state.selected].animal.scientific);
+  state.selected = -1;
+  if (!done()) {
+    // Missed the first try: names appear under the photos for a second go.
+    save();
+    render();
+    toast("Not that one! Here are the names, one more try.");
+    return;
   }
+  if (state.persist) {
+    const s = state.stats;
+    const n = state.puzzle.number;
+    s.played += 1;
+    if (won()) {
+      s.wins += 1;
+      s.streak = s.lastWin === n - 1 ? s.streak + 1 : 1;
+      s.lastWin = n;
+      s.maxStreak = Math.max(s.maxStreak, s.streak);
+      s.dist[state.picks.length - 1] += 1;
+    } else {
+      s.streak = 0;
+    }
+  }
+  save();
+  render();
+  setTimeout(() => $("result").scrollIntoView({ behavior: "smooth", block: "start" }), 400);
 }
 
 /** Streak shown today: it lapses if yesterday's puzzle was not won. */
@@ -151,105 +167,138 @@ function currentStreak() {
   return s.lastWin >= state.puzzle.number - 1 ? s.streak : 0;
 }
 
-// ---------------------------------------------------------------- rendering
+// ---------------------------------------------------------------- Wikipedia
 
-function render({ fresh = false } = {}) {
-  const a = answer();
-  const wrong = wrongCount();
-  const done = finished();
-
-  // Hints
-  const shown = done ? HINTS.length : Math.min(wrong, HINTS.length);
-  const dl = $("hint-list");
-  dl.replaceChildren();
-  HINTS.forEach((h, i) => {
-    const dt = document.createElement("dt");
-    dt.textContent = h.label;
-    const dd = document.createElement("dd");
-    if (i < shown) {
-      dd.textContent = h.key === "first" ? `“${a.common[0].toUpperCase()}…”` : a[h.key];
-      if (h.taxon) dd.classList.add("taxon");
-      if (fresh && i === shown - 1 && !done) dd.classList.add("fresh");
-    } else {
-      dd.textContent = "· · ·";
-      dd.classList.add("locked");
-    }
-    dl.append(dt, dd);
-  });
-
-  // Guesses
-  const list = $("guess-list");
-  list.replaceChildren();
-  state.guesses.forEach((sci) => list.append(guessRow(sci)));
-
-  // Form
-  const left = MAX_GUESSES - state.guesses.length;
-  $("guess-form").hidden = done;
-  $("skip-btn").hidden = done || left <= 1;
-  $("tries-left").textContent = done ? "" : `${left} ${left === 1 ? "guess" : "guesses"} left`;
-  $("tries-left").parentElement.hidden = done;
-
-  // Photo
-  const photo = $("photo");
-  const img = $("photo-img");
-  img.style.filter = done ? "none" : `blur(${BLUR_PX[Math.min(wrong, BLUR_PX.length - 1)]}px)`;
-  photo.classList.toggle("revealed", done);
-  $("photo-caption").textContent = done
-    ? (state.wiki?.title ? `${a.common} · photo from Wikipedia` : "")
-    : "The photo sharpens with every wrong guess.";
-  img.alt = done ? `Photo of a ${a.common}` : "Blurred photo of today's animal";
-
-  // Result
-  $("result").hidden = !done;
-  if (done) {
-    const n = state.guesses.length;
-    $("result-head").textContent = state.status === "won"
-      ? ["Incredible, first try!", "Brilliant!", "Great job!", "Nicely done!", "Got it!", "Phew, just in time!"][n - 1]
-      : "Not this time. The answer was:";
-    $("answer-common").textContent = a.common;
-    $("answer-sci").textContent = a.scientific;
-    $("answer-extract").textContent = state.wiki?.extract || "";
-    $("answer-link").href = state.wiki?.url ||
-      `https://en.wikipedia.org/wiki/${encodeURIComponent((a.wiki || a.scientific).replace(/ /g, "_"))}`;
-  }
+async function loadWiki(animal) {
+  const title = (animal.wiki || animal.scientific).replace(/ /g, "_");
+  const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`);
+  if (!res.ok) throw new Error(`Wikipedia ${res.status}`);
+  const s = await res.json();
+  const thumb = s.thumbnail?.source;
+  const width = s.originalimage?.width || 0;
+  return {
+    extract: s.extract,
+    url: s.content_urls?.desktop?.page,
+    thumb,
+    // A larger standard size when the original is big enough; the default thumbnail otherwise.
+    photo: thumb && width > PHOTO_WIDTH ? thumb.replace(/\/\d+px-/, `/${PHOTO_WIDTH}px-`) : thumb,
+  };
 }
 
-function guessRow(sci) {
-  const li = document.createElement("li");
-  li.className = "guess";
-  if (sci === null) {
-    li.classList.add("skip");
-    li.textContent = "Skipped";
-    return li;
-  }
-  const g = animalBySci(sci);
+/** Fetch each option's page; swap in a spare for any wrong option that has no photo. */
+async function resolveOptions(animals, spares) {
+  return Promise.all(animals.map(async (animal) => {
+    let current = animal;
+    for (;;) {
+      const wiki = await loadWiki(current).catch(() => null);
+      if (wiki?.photo || current === answer() || !spares.length) return { animal: current, wiki };
+      current = spares.shift();
+    }
+  }));
+}
+
+// ---------------------------------------------------------------- rendering
+
+function buildOptions() {
+  const box = $("options");
+  box.replaceChildren();
+  state.options.forEach((opt, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "option";
+    btn.role = "radio";
+    btn.dataset.index = i;
+
+    const frame = document.createElement("div");
+    frame.className = "option-photo";
+    const img = document.createElement("img");
+    img.alt = `Photo ${LETTERS[i]}`;
+    img.decoding = "async";
+    const empty = document.createElement("span");
+    empty.className = "option-empty";
+    empty.textContent = "Photo unavailable";
+    if (opt.wiki?.photo) {
+      img.onload = () => frame.classList.add("loaded");
+      img.onerror = () => {
+        if (img.src !== opt.wiki.thumb) img.src = opt.wiki.thumb;
+        else frame.classList.add("no-photo");
+      };
+      img.src = opt.wiki.photo;
+    } else {
+      frame.classList.add("no-photo");
+    }
+    frame.append(img, empty);
+
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = LETTERS[i];
+
+    const caption = document.createElement("span");
+    caption.className = "option-caption";
+    const name = document.createElement("strong");
+    name.textContent = opt.animal.common;
+    const sci = document.createElement("em");
+    sci.textContent = opt.animal.scientific;
+    caption.append(name, sci);
+
+    btn.append(frame, badge, caption);
+    btn.addEventListener("click", () => select(i));
+    box.append(btn);
+  });
+}
+
+function render() {
   const a = answer();
-  if (sci === a.scientific) li.classList.add("correct");
+  const finished = done();
+  const named = state.picks.length > 0;   // common names show from the second try on
 
-  const top = document.createElement("div");
-  top.className = "guess-top";
-  const name = document.createElement("span");
-  name.className = "guess-name";
-  name.textContent = g.common;
-  const s = document.createElement("span");
-  s.className = "guess-sci";
-  s.textContent = g.scientific;
-  top.append(name, s);
+  [...$("options").children].forEach((btn, i) => {
+    const opt = state.options[i];
+    const isAnswer = opt.animal === a;
+    const isPicked = state.picks.includes(opt.animal.scientific);
+    btn.classList.toggle("selected", !finished && i === state.selected);
+    btn.classList.toggle("correct", finished && isAnswer);
+    btn.classList.toggle("wrong", isPicked && !isAnswer);
+    btn.classList.toggle("dim", finished && !isAnswer && !isPicked);
+    btn.classList.toggle("named", named);
+    btn.classList.toggle("revealed", finished);
+    btn.setAttribute("aria-checked", String(finished ? isPicked : i === state.selected));
+    btn.disabled = finished || isPicked;
+    btn.querySelector("img").alt = named ? `Photo of a ${opt.animal.common}` : `Photo ${LETTERS[i]}`;
+  });
 
-  const chips = document.createElement("div");
-  chips.className = "chips";
-  for (const rank of RANKS) {
-    const hit = g[rank] === a[rank];
-    const chip = document.createElement("span");
-    chip.className = `chip ${hit ? "hit" : "miss"}`;
-    chip.title = `${rank[0].toUpperCase() + rank.slice(1)}: ${g[rank]} ${hit ? "(same as the answer)" : "(different)"}`;
-    const em = document.createElement("em");
-    em.textContent = g[rank];
-    chip.append(hit ? "✓ " : "✗ ", em);
-    chips.append(chip);
+  $("lock-row").hidden = finished;
+  $("lock-note").textContent = named
+    ? "Not that one! Here are the common names. Last try."
+    : "Tap a photo, then lock in your answer. Two tries: the names appear after a miss.";
+  $("lock-note").classList.toggle("second", named);
+  $("lock-btn").disabled = state.selected < 0;
+  $("lock-btn").textContent = state.selected < 0 ? "Lock in answer" : `Lock in ${LETTERS[state.selected]}`;
+
+  $("result").hidden = !finished;
+  if (!finished) return;
+
+  const wiki = state.options.find((o) => o.animal === a)?.wiki;
+  $("result-head").textContent = !won() ? "Not quite. Today's animal was:"
+    : state.picks.length === 1 ? "Correct, first try! 🎉" : "Got it on the second try!";
+  $("result-head").className = `result-head ${won() ? "win" : "loss"}`;
+  $("answer-common").textContent = a.common;
+  $("answer-sci").textContent = a.scientific;
+
+  const dl = $("details");
+  dl.replaceChildren();
+  for (const d of DETAILS) {
+    const dt = document.createElement("dt");
+    dt.textContent = d.label;
+    const dd = document.createElement("dd");
+    dd.textContent = a[d.key];
+    if (d.taxon) dd.classList.add("taxon");
+    dl.append(dt, dd);
   }
-  li.append(top, chips);
-  return li;
+
+  $("answer-extract").textContent = wiki?.extract || "";
+  $("answer-link").href = wiki?.url ||
+    `https://en.wikipedia.org/wiki/${encodeURIComponent((a.wiki || a.scientific).replace(/ /g, "_"))}`;
 }
 
 function renderStats() {
@@ -258,177 +307,20 @@ function renderStats() {
   $("st-winpct").textContent = s.played ? Math.round((100 * s.wins) / s.played) : 0;
   $("st-streak").textContent = currentStreak();
   $("st-max").textContent = s.maxStreak;
-  const max = Math.max(1, ...s.dist);
-  const dist = $("dist");
-  dist.replaceChildren();
-  s.dist.forEach((count, i) => {
-    const row = document.createElement("div");
-    row.className = "dist-row";
-    const label = document.createElement("span");
-    label.textContent = i + 1;
-    const bar = document.createElement("div");
-    bar.className = "dist-bar";
-    if (state.status === "won" && state.guesses.length === i + 1) bar.classList.add("today");
-    bar.style.width = `${Math.max(8, (100 * count) / max)}%`;
-    bar.textContent = count;
-    row.append(label, bar);
-    dist.append(row);
-  });
-}
-
-// ---------------------------------------------------------------- photo
-
-async function loadWiki(animal) {
-  const title = (animal.wiki || animal.scientific).replace(/ /g, "_");
-  const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`);
-  if (!res.ok) throw new Error(`Wikipedia ${res.status}`);
-  const s = await res.json();
-  return {
-    title: s.title,
-    extract: s.extract,
-    url: s.content_urls?.desktop?.page,
-    thumb: s.thumbnail?.source,
-    original: s.originalimage?.source,
-    originalWidth: s.originalimage?.width || 0,
-  };
-}
-
-async function showPhoto() {
-  const photo = $("photo");
-  const img = $("photo-img");
-  try {
-    state.wiki = await loadWiki(answer());
-  } catch {
-    state.wiki = null;
-  }
-  const w = state.wiki;
-  if (!w || !w.thumb) {
-    photo.classList.add("no-photo");
-    img.hidden = true;
-    render();
-    return;
-  }
-  // Prefer a larger standard thumbnail; fall back to the default one if that size is refused.
-  const big = w.originalWidth > 960 ? w.thumb.replace(/\/\d+px-/, "/960px-") : w.original || w.thumb;
-  img.onerror = () => {
-    if (img.src !== w.thumb) img.src = w.thumb;
-    else { photo.classList.add("no-photo"); img.hidden = true; }
-  };
-  img.src = big;
-  render();
-}
-
-// ---------------------------------------------------------------- suggestions
-
-let active = -1;
-let current = [];
-
-function updateSuggestions() {
-  const input = $("guess-input");
-  const box = $("suggestions");
-  const q = normalize(input.value);
-  current = [];
-  if (q) {
-    // Best match per animal: the name starting with the query beats a later word starting
-    // with it, which beats a match mid-word; then the common name beats an alias.
-    const taken = new Set(state.guesses);
-    const best = new Map();
-    for (const n of state.names) {
-      if (taken.has(n.animal.scientific) || !n.key.includes(q)) continue;
-      const tier = n.key.startsWith(q) ? 0 : n.words.some((w) => w.startsWith(q)) ? 1 : 2;
-      const rank = tier * 2 + (n.isCommon ? 0 : 1);
-      const prev = best.get(n.animal.scientific);
-      if (!prev || rank < prev.rank) best.set(n.animal.scientific, { ...n, tier, rank });
-    }
-    // Within a tier, shorter names first so "Peacock" shows above "Peacock spider".
-    current = [...best.values()]
-      .sort((x, y) => x.tier - y.tier || x.key.length - y.key.length || x.label.localeCompare(y.label))
-      .slice(0, 8);
-  }
-  active = current.length ? 0 : -1;
-  box.replaceChildren();
-  current.forEach((n, i) => {
-    const li = document.createElement("li");
-    li.role = "option";
-    li.id = `sugg-${i}`;
-    li.setAttribute("aria-selected", i === active ? "true" : "false");
-    const label = document.createElement("span");
-    label.textContent = n.label;
-    li.append(label);
-    if (!n.isCommon) {
-      const small = document.createElement("small");
-      small.textContent = n.animal.common;
-      li.append(small);
-    }
-    li.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      choose(n);
-    });
-    box.append(li);
-  });
-  box.hidden = !current.length;
-  input.setAttribute("aria-expanded", String(!!current.length));
-  input.setAttribute("aria-activedescendant", active >= 0 ? `sugg-${active}` : "");
-}
-
-function moveActive(delta) {
-  if (!current.length) return;
-  active = (active + delta + current.length) % current.length;
-  [...$("suggestions").children].forEach((li, i) => {
-    li.setAttribute("aria-selected", i === active ? "true" : "false");
-    if (i === active) li.scrollIntoView({ block: "nearest" });
-  });
-  $("guess-input").setAttribute("aria-activedescendant", `sugg-${active}`);
-}
-
-function closeSuggestions() {
-  current = [];
-  active = -1;
-  $("suggestions").hidden = true;
-  $("guess-input").setAttribute("aria-expanded", "false");
-}
-
-function choose(n) {
-  $("guess-input").value = "";
-  closeSuggestions();
-  submitGuess(n.animal);
-  $("guess-input").focus();
-}
-
-function submitTyped() {
-  const input = $("guess-input");
-  const typed = normalize(input.value);
-  if (!typed) return;
-  const exact = state.byName.get(typed);
-  if (exact) {
-    input.value = "";
-    closeSuggestions();
-    submitGuess(exact);
-    return;
-  }
-  if (active >= 0 && current[active]) {
-    choose(current[active]);
-    return;
-  }
-  input.classList.remove("shake");
-  void input.offsetWidth;
-  input.classList.add("shake");
-  toast("Not in the animal list, pick a suggestion");
+  $("st-first").textContent = s.dist[0];
+  $("st-second").textContent = s.dist[1];
 }
 
 // ---------------------------------------------------------------- share, toast, countdown
 
 function shareText() {
-  const a = answer();
-  const score = state.status === "won" ? `${state.guesses.length}/${MAX_GUESSES}` : `X/${MAX_GUESSES}`;
-  const rows = state.guesses.map((sci) => {
-    if (sci === null) return "⏭️";
-    if (sci === a.scientific) return "🎯";
-    const g = animalBySci(sci);
-    return RANKS.map((r) => (g[r] === a[r] ? "🟩" : "⬜")).join("");
-  });
+  const a = answer().scientific;
+  const marks = state.picks.map((p) => (p === a ? "🟩" : "🟥")).join("");
+  const streak = currentStreak();
+  const line = !won() ? "Missed it"
+    : state.picks.length === 1 ? "Photos only, first try" : "Second try, with names";
   const url = location.origin + location.pathname;
-  return `Binomen #${state.puzzle.number} ${score}\n${a.scientific}\n${rows.join("\n")}\n${url}`;
+  return `Binomen #${state.puzzle.number} ${marks}\n${a}\n${line}${won() && streak > 1 ? ` · 🔥 ${streak}-day streak` : ""}\n${url}`;
 }
 
 async function share() {
@@ -474,15 +366,6 @@ function startCountdown() {
 async function main() {
   const res = await fetch("data/animals.json");
   state.animals = await res.json();
-  for (const a of state.animals) {
-    for (const [i, label] of [a.common, ...(a.aliases || [])].entries()) {
-      const key = normalize(label);
-      if (!state.byName.has(key)) state.byName.set(key, a);
-      const words = label.toLowerCase().split(/[\s-]+/).map(normalize);
-      state.names.push({ label, key, words, animal: a, isCommon: i === 0 });
-    }
-  }
-  state.names.sort((x, y) => x.label.localeCompare(y.label));
 
   const params = new URLSearchParams(location.search);
   const override = parseISODate(params.get("date"));
@@ -492,28 +375,38 @@ async function main() {
 
   const store = state.persist ? loadStore() : {};
   state.stats = { ...emptyStats(), ...(store.stats || {}) };
-  const g = store.game;
-  if (g && g.puzzle === state.puzzle.number && g.answer === state.puzzle.animal.scientific) {
-    state.guesses = g.guesses || [];
-    state.status = g.status || "playing";
+  if (!Array.isArray(state.stats.dist) || state.stats.dist.length !== MAX_TRIES) state.stats.dist = [0, 0];
+  const saved = store.game;
+  const resume = saved && saved.puzzle === state.puzzle.number && saved.answer === answer().scientific;
+
+  // Options: the saved ones when resuming (so a reload shows the same four), otherwise today's pick.
+  const bySci = new Map(state.animals.map((a) => [a.scientific, a]));
+  const savedAnimals = resume ? (saved.options || []).map((s) => bySci.get(s)) : [];
+  let animals, spares;
+  if (savedAnimals.length === 4 && savedAnimals.every(Boolean)) {
+    animals = savedAnimals;
+    spares = [];
+  } else {
+    ({ options: animals, spares } = pickOptions(state.puzzle.number, answer(), state.animals));
   }
+  if (resume) state.picks = Array.isArray(saved.picks) ? saved.picks.slice(0, MAX_TRIES) : [];
 
   $("puzzle-no").textContent = `No. ${state.puzzle.number}${override ? " (preview)" : ""}`;
   $("puzzle-date").textContent = new Date(date.y, date.m - 1, date.d)
     .toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-  $("sci-name").textContent = state.puzzle.animal.scientific;
+  $("sci-name").textContent = answer().scientific;
+
+  state.options = await resolveOptions(animals, spares);
+  save();
 
   // Events
-  const input = $("guess-input");
-  input.addEventListener("input", updateSuggestions);
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); moveActive(1); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); moveActive(-1); }
-    else if (e.key === "Escape") closeSuggestions();
+  $("lock-btn").addEventListener("click", lockIn);
+  document.addEventListener("keydown", (e) => {
+    if (document.querySelector("dialog[open]") || e.target.closest?.("input, textarea")) return;
+    const n = "1234".indexOf(e.key) >= 0 ? "1234".indexOf(e.key) : "abcd".indexOf(e.key.toLowerCase());
+    if (e.key.length === 1 && n >= 0) select(n);
+    else if (e.key === "Enter" && state.selected >= 0 && !done()) { e.preventDefault(); lockIn(); }
   });
-  input.addEventListener("blur", () => setTimeout(closeSuggestions, 100));
-  $("guess-form").addEventListener("submit", (e) => { e.preventDefault(); submitTyped(); });
-  $("skip-btn").addEventListener("click", () => submitGuess(null));
   $("share-btn").addEventListener("click", share);
   const openStats = () => { renderStats(); $("stats-dialog").showModal(); };
   $("stats-btn").addEventListener("click", openStats);
@@ -523,11 +416,11 @@ async function main() {
     d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
   }
 
+  buildOptions();
   $("loading").hidden = true;
   $("game").hidden = false;
   render();
   startCountdown();
-  showPhoto();
 
   if (state.persist && !store.seenHelp) {
     $("help-dialog").showModal();

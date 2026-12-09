@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Binomen · the daily animal scientific-name quiz</title>
-  <meta name="description" content="One animal a day. You get its scientific name; guess the common name in six tries.">
+  <meta name="description" content="One animal a day. Read its scientific name and pick the right photo out of four.">
   <meta name="theme-color" content="#f4efe3" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141a16" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦎</text></svg>">
@@ -26,42 +26,22 @@
   <main id="game" class="game" hidden>
     <p class="meta"><span id="puzzle-no"></span> · <span id="puzzle-date"></span></p>
 
-    <figure class="photo" id="photo">
-      <div class="photo-frame">
-        <img id="photo-img" alt="Blurred photo of today's animal" decoding="async">
-        <div class="photo-empty" id="photo-empty">Photo unavailable</div>
-      </div>
-      <figcaption id="photo-caption">The photo sharpens with every wrong guess.</figcaption>
-    </figure>
-
     <section class="specimen" aria-labelledby="sci-name">
-      <p class="label">Today's specimen</p>
+      <p class="label">Which animal is</p>
       <h2 id="sci-name" class="sci"></h2>
     </section>
 
-    <section class="hints" aria-label="Hints">
-      <dl id="hint-list"></dl>
-    </section>
+    <div id="options" class="options" role="radiogroup" aria-label="Pick the photo that matches the scientific name"></div>
 
-    <form id="guess-form" class="guess-form" autocomplete="off">
-      <div class="combo">
-        <label for="guess-input" class="sr-only">Common name</label>
-        <input id="guess-input" type="text" placeholder="Type a common name…" spellcheck="false"
-               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions">
-        <ul id="suggestions" class="suggestions" role="listbox" hidden></ul>
-      </div>
-      <button type="submit" class="btn primary">Guess</button>
-    </form>
-    <div class="form-foot">
-      <span id="tries-left" aria-live="polite"></span>
-      <button type="button" id="skip-btn" class="link-btn">Skip (reveal a hint)</button>
+    <div class="lock-row" id="lock-row">
+      <p class="lock-note" id="lock-note"></p>
+      <button type="button" id="lock-btn" class="btn primary" disabled>Lock in answer</button>
     </div>
-
-    <ol id="guess-list" class="guess-list" aria-label="Your guesses"></ol>
 
     <section id="result" class="result" hidden aria-live="polite">
       <p class="result-head" id="result-head"></p>
       <p class="answer"><strong id="answer-common"></strong> <em id="answer-sci"></em></p>
+      <dl class="details" id="details"></dl>
       <p class="extract" id="answer-extract"></p>
       <p><a id="answer-link" target="_blank" rel="noopener">Read more on Wikipedia →</a></p>
       <div class="result-actions">
@@ -84,13 +64,13 @@
   <dialog id="help-dialog" class="dialog">
     <form method="dialog"><button class="close" aria-label="Close">×</button></form>
     <h2>How to play</h2>
-    <p>Each day there is one animal. You see its <em>scientific name</em>; guess its <strong>common name</strong> in six tries.</p>
+    <p>Each day there is one animal. You see only its <em>scientific name</em>, and four photos.
+      Pick the photo that shows that animal.</p>
     <ul>
-      <li>Every guess must be an animal from the game's list; start typing and pick a suggestion.</li>
-      <li>Each guess shows how close it is in the tree of life:
-        <span class="chip hit">Class</span> <span class="chip hit">Order</span> <span class="chip miss">Family</span>
-        means your guess shares the answer's class and order, but not its family.</li>
-      <li>Each wrong guess (or skip) unlocks a hint: class, order, family, region, then the first letter, and the photo gets sharper.</li>
+      <li>Tap a photo, then lock in your answer. The first try is <strong>photos only</strong>.</li>
+      <li>Missed? The common names appear under the photos and you get <strong>one more try</strong>.</li>
+      <li>Afterwards you'll see today's animal's class, order, family and where it lives.</li>
+      <li>Latin and Greek roots help: <em>ruber</em> means red, <em>marinus</em> of the sea, <em>gigas</em> giant.</li>
     </ul>
     <p class="example">Example: <em>Vulpes vulpes</em> is the <strong>Red fox</strong>.
       <em>Vulpes</em> is the genus, <em>vulpes</em> the species.</p>
@@ -106,8 +86,10 @@
       <div><span id="st-streak">0</span><small>Current streak</small></div>
       <div><span id="st-max">0</span><small>Max streak</small></div>
     </div>
-    <h3>Guess distribution</h3>
-    <div id="dist" class="dist"></div>
+    <div class="stat-split">
+      <div><span id="st-first">0</span><small>won on the 1st try (photos only)</small></div>
+      <div><span id="st-second">0</span><small>won on the 2nd try (with names)</small></div>
+    </div>
   </dialog>
 </body>
 </html>

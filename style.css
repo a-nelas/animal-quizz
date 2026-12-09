@@ -324,17 +324,6 @@ a:hover { color: #fff1cf; }
 .option:focus-visible { outline: none; }
 .option:focus-visible .frame { outline: 2px solid var(--brass-hi); outline-offset: 3px; }
 
-.option.selected .frame {
-  transform: translateY(-3px);
-  border-color: var(--brass);
-  box-shadow:
-    0 0 0 2px var(--brass),
-    0 0 30px rgba(201, 169, 110, 0.45),
-    0 24px 34px -14px rgba(0, 0, 0, 0.85);
-}
-
-.option.selected .badge { background: var(--brass); color: #1b1610; border-color: var(--brass-hi); }
-
 .option.wrong .frame { filter: grayscale(0.85) brightness(0.55); }
 .option.wrong .label { opacity: 0.6; }
 .option.wrong .label strong { text-decoration: line-through; text-decoration-color: var(--loss); }
@@ -354,25 +343,18 @@ a:hover { color: #fff1cf; }
 
 .option:disabled { cursor: default; }
 
-/* ---------------------------------------------------------------- lock in */
+/* ---------------------------------------------------------------- hint */
 
-.lock-row {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin-top: 26px;
-}
-
-.lock-note {
-  margin: 0;
+.hint {
+  width: fit-content;
+  margin: 24px auto 0;
   color: var(--muted);
   font-style: italic;
   text-align: center;
   font-size: 0.95rem;
 }
 
-.lock-note.second {
+.hint.second {
   padding: 6px 14px;
   color: var(--amber);
   font-style: normal;
@@ -738,5 +720,5 @@ a:hover { color: #fff1cf; }
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-  .option:not(:disabled):hover .frame, .option.selected .frame { transform: none; }
+  .option:not(:disabled):hover .frame { transform: none; }
 }

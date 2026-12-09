@@ -2,7 +2,7 @@
 
 A daily quiz about animal scientific names, styled as a museum gallery. Every day one animal is
 on display: you see its scientific name (e.g. *Vulpes vulpes*) and four framed photographs, and
-pick the one that shows it. The first try is photographs only; after a miss, the common names
+click the one that shows it. The first try is photographs only; after a miss, the common names
 appear on the placards and you get one more try.
 
 - The three wrong photographs are the answer's closest relatives in the list: same genus first,
@@ -12,7 +12,7 @@ appear on the placards and you get one more try.
   diet, size, one or two curious facts and a range map (or a short region, when there is no map).
 - Everyone gets the same animal and photographs on the same day; the exhibit changes at local midnight.
 - Stats, streaks and today's answer are kept in the browser (`localStorage`).
-- Keyboard: `1`–`4` or `A`–`D` to choose, `Enter` to lock in.
+- One click (or key `1`–`4` / `A`–`D`) is one guess; there is no confirm step.
 
 It is a plain static site (HTML, CSS, JavaScript, JSON files): no build step, no dependencies.
 Photo, map and status URLs are stored in the data, so playing makes no API calls; the page only

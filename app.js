@@ -118,8 +118,7 @@ const state = {
   animals: [],
   puzzle: null,       // { number, animal }
   options: [],        // animals in display order
-  selected: -1,       // index the player has tapped but not locked in
-  picks: [],          // scientific names locked in, in order (at most MAX_TRIES)
+  picks: [],          // scientific names guessed, in order (at most MAX_TRIES)
   stats: emptyStats(),
   persist: true,      // false when ?date= is used for testing
 };
@@ -141,16 +140,10 @@ function save() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
 }
 
-function select(i) {
+/** One click is one guess. */
+function guess(i) {
   if (done() || !state.options[i] || state.picks.includes(state.options[i].scientific)) return;
-  state.selected = i;
-  render();
-}
-
-function lockIn() {
-  if (done() || state.selected < 0) return;
-  state.picks.push(state.options[state.selected].scientific);
-  state.selected = -1;
+  state.picks.push(state.options[i].scientific);
   if (!done()) {
     // Missed the first try: names appear under the photos for a second go.
     save();
@@ -233,7 +226,7 @@ function buildOptions() {
     label.append(el("strong", "", animal.common), el("em", "", animal.scientific));
 
     btn.append(frame, label);
-    btn.addEventListener("click", () => select(i));
+    btn.addEventListener("click", () => guess(i));
     box.append(btn);
   });
 }
@@ -247,25 +240,22 @@ function render() {
     const opt = state.options[i];
     const isAnswer = opt === a;
     const isPicked = state.picks.includes(opt.scientific);
-    btn.classList.toggle("selected", !finished && i === state.selected);
     btn.classList.toggle("correct", finished && isAnswer);
     btn.classList.toggle("wrong", isPicked && !isAnswer);
     btn.classList.toggle("dim", finished && !isAnswer && !isPicked);
     btn.classList.toggle("named", named);
     btn.classList.toggle("revealed", finished);
-    btn.setAttribute("aria-checked", String(finished ? isPicked : i === state.selected));
+    btn.setAttribute("aria-checked", String(isPicked));
     btn.disabled = finished || isPicked;
     btn.querySelector(".mark").textContent = finished && isAnswer ? "✓" : isPicked && !isAnswer ? "✗" : "";
     btn.querySelector("img").alt = named ? `Photo of a ${opt.common}` : `Photo ${LETTERS[i]}`;
   });
 
-  $("lock-row").hidden = finished;
-  $("lock-note").textContent = named
+  $("hint").hidden = finished;
+  $("hint").textContent = named
     ? "Not that one. The names are now on the placards. Last try."
-    : "Choose a photograph, then lock in. Names appear after a miss.";
-  $("lock-note").classList.toggle("second", named);
-  $("lock-btn").disabled = state.selected < 0;
-  $("lock-btn").textContent = state.selected < 0 ? "Lock in" : `Lock in ${LETTERS[state.selected]}`;
+    : "Click the matching photograph. Names appear after a miss.";
+  $("hint").classList.toggle("second", named);
 
   $("result").hidden = !finished;
   if (finished) renderPlacard(a);
@@ -429,13 +419,11 @@ async function main() {
   save();
 
   // Events
-  $("lock-btn").addEventListener("click", lockIn);
   document.addEventListener("keydown", (e) => {
     if (document.querySelector("dialog[open]") || e.target.closest?.("input, textarea")) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const n = "1234".indexOf(e.key) >= 0 ? "1234".indexOf(e.key) : "abcd".indexOf(e.key.toLowerCase());
-    if (e.key.length === 1 && n >= 0) select(n);
-    else if (e.key === "Enter" && state.selected >= 0 && !done()) { e.preventDefault(); lockIn(); }
+    if (e.key.length === 1 && n >= 0) guess(n);
   });
   $("share-btn").addEventListener("click", share);
   const openStats = () => { renderStats(); $("stats-dialog").showModal(); };

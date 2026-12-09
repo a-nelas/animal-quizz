@@ -701,6 +701,8 @@ a:hover { color: #fff1cf; }
 @media (max-width: 520px) {
   body { font-size: 16px; }
   .masthead { padding-top: 16px; }
+  .meta .dot { display: none; }
+  .meta #puzzle-date { display: block; }
   .brand h1 { font-size: 1.35rem; letter-spacing: 0.32em; margin-right: -0.32em; }
   .brand h1::after { width: 130px; }
   .options { gap: 18px 12px; }

@@ -254,7 +254,7 @@ function render() {
   $("hint").hidden = finished;
   $("hint").textContent = named
     ? "Not that one. The names are now on the placards. Last try."
-    : "Click the matching photograph. Names appear after a miss.";
+    : "Pick the matching photograph. Names appear after a miss.";
   $("hint").classList.toggle("second", named);
 
   $("result").hidden = !finished;

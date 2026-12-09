@@ -378,10 +378,18 @@ function startCountdown() {
 // ---------------------------------------------------------------- start
 
 async function loadAnimals() {
-  const getJSON = async (path) => {
-    const res = await fetch(DATA_DIR + path);
-    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
-    return res.json();
+  // A few retries: one file failing (e.g. a brief CDN hiccup) would otherwise stop the game.
+  const getJSON = async (path, tries = 3) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await fetch(DATA_DIR + path);
+        if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+        return await res.json();
+      } catch (err) {
+        if (attempt >= tries) throw err;
+        await new Promise((r) => setTimeout(r, 600 * attempt));
+      }
+    }
   };
   const { files } = await getJSON("index.json");
   return (await Promise.all(files.map(getJSON))).flat();   // manifest order keeps the daily order stable

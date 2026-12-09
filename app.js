@@ -1,17 +1,28 @@
 // Binomen: one animal a day. Show its scientific name and four photos; pick the right one.
 
-const LAUNCH = "2026-12-09";       // puzzle #1
+const LAUNCH = "2026-12-09";       // exhibit #1
 const SEED = 0x5eed1e;             // fixed so everyone gets the same animals
 const STORAGE_KEY = "binomen:v2";
+const DATA_DIR = "data/animals/";
 const LETTERS = ["A", "B", "C", "D"];
 const MAX_TRIES = 2;                // photos only, then photos with common names
-const PHOTO_WIDTH = 500;           // a standard Wikimedia thumbnail width
-const DETAILS = [
-  { key: "class", label: "Class", taxon: true },
-  { key: "order", label: "Order", taxon: true },
-  { key: "family", label: "Family", taxon: true },
-  { key: "region", label: "Region" },
-];
+
+/** Classes that count as one broad group when looking for look-alike options. */
+const CLASS_GROUP = {
+  Actinopterygii: "fish", Chondrichthyes: "fish", Actinistia: "fish", Dipnoi: "fish",
+  Myxini: "fish", Petromyzontida: "fish",
+  Insecta: "arthropods", Arachnida: "arthropods", Malacostraca: "arthropods",
+  Merostomata: "arthropods", Chilopoda: "arthropods", Diplopoda: "arthropods",
+  Cephalopoda: "molluscs", Gastropoda: "molluscs", Bivalvia: "molluscs",
+  Hydrozoa: "cnidarians", Scyphozoa: "cnidarians", Cubozoa: "cnidarians", Anthozoa: "cnidarians",
+  Asteroidea: "echinoderms", Echinoidea: "echinoderms",
+  Clitellata: "annelids", Polychaeta: "annelids",
+};
+
+const IUCN = {
+  LC: "Least Concern", NT: "Near Threatened", VU: "Vulnerable", EN: "Endangered",
+  CR: "Critically Endangered", EW: "Extinct in the Wild", EX: "Extinct", DD: "Data Deficient",
+};
 
 const $ = (id) => document.getElementById(id);
 
@@ -60,26 +71,31 @@ function puzzleFor(date, animals) {
   return { number: index + 1, animal: order[index % n] };
 }
 
+const genus = (a) => a.scientific.split(" ")[0];
+const group = (a) => CLASS_GROUP[a.class] || a.class;
+
+/** 0 = same genus, 1 = family, 2 = order, 3 = class, 4 = broad group (fish, molluscs...), 5 = anything. */
+function distance(a, b) {
+  if (genus(a) === genus(b)) return 0;
+  if (a.family === b.family) return 1;
+  if (a.order === b.order) return 2;
+  if (a.class === b.class) return 3;
+  if (group(a) === group(b)) return 4;
+  return 5;
+}
+
 /**
- * Three wrong options for the day: a relative from the same order (when there is one),
- * one from the same class, and one from anywhere. Also returns spares, in a fixed order,
+ * Three wrong options for the day, taken from the answer's closest relatives
+ * (shuffled within each level of closeness), plus spares in the same order
  * to stand in for an option whose photo can't be loaded.
  */
 function pickOptions(number, answer, animals) {
   const rnd = mulberry32((SEED ^ Math.imul(number, 2654435761)) >>> 0);
-  const others = shuffle(animals.filter((a) => a !== answer), rnd);
-  const picks = [];
-  const take = (list) => {
-    const a = list.find((x) => !picks.includes(x));
-    if (a) picks.push(a);
-  };
-  take(others.filter((a) => a.order === answer.order));
-  take(others.filter((a) => a.class === answer.class && a.order !== answer.order));
-  while (picks.length < 3) take(others);
-  return {
-    options: shuffle([answer, ...picks], rnd),
-    spares: others.filter((a) => !picks.includes(a)),
-  };
+  const ranked = shuffle(animals.filter((a) => a !== answer), rnd)
+    .map((a) => ({ a, d: distance(answer, a) }))
+    .sort((x, y) => x.d - y.d)          // stable: keeps the shuffle within a level
+    .map((x) => x.a);
+  return { options: shuffle([answer, ...ranked.slice(0, 3)], rnd), spares: ranked.slice(3) };
 }
 
 // ---------------------------------------------------------------- storage
@@ -101,7 +117,7 @@ function emptyStats() {
 const state = {
   animals: [],
   puzzle: null,       // { number, animal }
-  options: [],        // [{ animal, wiki }] in display order
+  options: [],        // animals in display order
   selected: -1,       // index the player has tapped but not locked in
   picks: [],          // scientific names locked in, in order (at most MAX_TRIES)
   stats: emptyStats(),
@@ -118,7 +134,7 @@ function save() {
   store.game = {
     puzzle: state.puzzle.number,
     answer: answer().scientific,
-    options: state.options.map((o) => o.animal.scientific),
+    options: state.options.map((a) => a.scientific),
     picks: state.picks,
   };
   store.stats = state.stats;
@@ -126,20 +142,19 @@ function save() {
 }
 
 function select(i) {
-  if (done() || !state.options[i] || state.picks.includes(state.options[i].animal.scientific)) return;
+  if (done() || !state.options[i] || state.picks.includes(state.options[i].scientific)) return;
   state.selected = i;
   render();
 }
 
 function lockIn() {
   if (done() || state.selected < 0) return;
-  state.picks.push(state.options[state.selected].animal.scientific);
+  state.picks.push(state.options[state.selected].scientific);
   state.selected = -1;
   if (!done()) {
     // Missed the first try: names appear under the photos for a second go.
     save();
     render();
-    toast("Not that one! Here are the names, one more try.");
     return;
   }
   if (state.persist) {
@@ -158,90 +173,66 @@ function lockIn() {
   }
   save();
   render();
-  setTimeout(() => $("result").scrollIntoView({ behavior: "smooth", block: "start" }), 400);
+  setTimeout(() => $("result").scrollIntoView({ behavior: "smooth", block: "start" }), 450);
 }
 
-/** Streak shown today: it lapses if yesterday's puzzle was not won. */
+/** Streak shown today: it lapses if yesterday's exhibit was not won. */
 function currentStreak() {
   const s = state.stats;
   return s.lastWin >= state.puzzle.number - 1 ? s.streak : 0;
 }
 
-// ---------------------------------------------------------------- Wikipedia
+const wikiTitle = (a) => (a.wiki || a.scientific).replace(/ /g, "_");
+const wikiUrl = (a) => a.url || `https://en.wikipedia.org/wiki/${encodeURIComponent(wikiTitle(a))}`;
 
-async function loadWiki(animal) {
-  const title = (animal.wiki || animal.scientific).replace(/ /g, "_");
-  const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`);
+/** Only used if a stored photo URL stops working: ask Wikipedia for the current page image. */
+async function fetchPhoto(animal) {
+  const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(wikiTitle(animal))}`);
   if (!res.ok) throw new Error(`Wikipedia ${res.status}`);
-  const s = await res.json();
-  const thumb = s.thumbnail?.source;
-  const width = s.originalimage?.width || 0;
-  return {
-    extract: s.extract,
-    url: s.content_urls?.desktop?.page,
-    thumb,
-    // A larger standard size when the original is big enough; the default thumbnail otherwise.
-    photo: thumb && width > PHOTO_WIDTH ? thumb.replace(/\/\d+px-/, `/${PHOTO_WIDTH}px-`) : thumb,
-  };
-}
-
-/** Fetch each option's page; swap in a spare for any wrong option that has no photo. */
-async function resolveOptions(animals, spares) {
-  return Promise.all(animals.map(async (animal) => {
-    let current = animal;
-    for (;;) {
-      const wiki = await loadWiki(current).catch(() => null);
-      if (wiki?.photo || current === answer() || !spares.length) return { animal: current, wiki };
-      current = spares.shift();
-    }
-  }));
+  return (await res.json()).thumbnail?.source;
 }
 
 // ---------------------------------------------------------------- rendering
 
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
 function buildOptions() {
   const box = $("options");
   box.replaceChildren();
-  state.options.forEach((opt, i) => {
-    const btn = document.createElement("button");
+  state.options.forEach((animal, i) => {
+    const btn = el("button", "option");
     btn.type = "button";
-    btn.className = "option";
     btn.role = "radio";
     btn.dataset.index = i;
 
-    const frame = document.createElement("div");
-    frame.className = "option-photo";
+    const frame = el("div", "frame");
+    const photo = el("div", "photo");
     const img = document.createElement("img");
     img.alt = `Photo ${LETTERS[i]}`;
     img.decoding = "async";
-    const empty = document.createElement("span");
-    empty.className = "option-empty";
-    empty.textContent = "Photo unavailable";
-    if (opt.wiki?.photo) {
-      img.onload = () => frame.classList.add("loaded");
-      img.onerror = () => {
-        if (img.src !== opt.wiki.thumb) img.src = opt.wiki.thumb;
-        else frame.classList.add("no-photo");
-      };
-      img.src = opt.wiki.photo;
-    } else {
-      frame.classList.add("no-photo");
-    }
-    frame.append(img, empty);
+    let retried = false;
+    img.onload = () => photo.classList.add("loaded");
+    img.onerror = async () => {
+      if (retried) return photo.classList.add("no-photo");
+      retried = true;
+      const src = await fetchPhoto(animal).catch(() => null);
+      if (src && src !== img.src) img.src = src;
+      else photo.classList.add("no-photo");
+    };
+    if (animal.photo) img.src = animal.photo;
+    else img.onerror();
+    photo.append(img, el("span", "photo-empty", "Photo unavailable"));
+    frame.append(photo, el("span", "badge", LETTERS[i]), el("span", "mark"));
 
-    const badge = document.createElement("span");
-    badge.className = "badge";
-    badge.textContent = LETTERS[i];
+    const label = el("span", "label");
+    label.append(el("strong", "", animal.common), el("em", "", animal.scientific));
 
-    const caption = document.createElement("span");
-    caption.className = "option-caption";
-    const name = document.createElement("strong");
-    name.textContent = opt.animal.common;
-    const sci = document.createElement("em");
-    sci.textContent = opt.animal.scientific;
-    caption.append(name, sci);
-
-    btn.append(frame, badge, caption);
+    btn.append(frame, label);
     btn.addEventListener("click", () => select(i));
     box.append(btn);
   });
@@ -254,8 +245,8 @@ function render() {
 
   [...$("options").children].forEach((btn, i) => {
     const opt = state.options[i];
-    const isAnswer = opt.animal === a;
-    const isPicked = state.picks.includes(opt.animal.scientific);
+    const isAnswer = opt === a;
+    const isPicked = state.picks.includes(opt.scientific);
     btn.classList.toggle("selected", !finished && i === state.selected);
     btn.classList.toggle("correct", finished && isAnswer);
     btn.classList.toggle("wrong", isPicked && !isAnswer);
@@ -264,41 +255,64 @@ function render() {
     btn.classList.toggle("revealed", finished);
     btn.setAttribute("aria-checked", String(finished ? isPicked : i === state.selected));
     btn.disabled = finished || isPicked;
-    btn.querySelector("img").alt = named ? `Photo of a ${opt.animal.common}` : `Photo ${LETTERS[i]}`;
+    btn.querySelector(".mark").textContent = finished && isAnswer ? "✓" : isPicked && !isAnswer ? "✗" : "";
+    btn.querySelector("img").alt = named ? `Photo of a ${opt.common}` : `Photo ${LETTERS[i]}`;
   });
 
   $("lock-row").hidden = finished;
   $("lock-note").textContent = named
-    ? "Not that one! Here are the common names. Last try."
-    : "Tap a photo, then lock in your answer. Two tries: the names appear after a miss.";
+    ? "Not that one. The names are now on the placards. Last try."
+    : "Choose a photograph, then lock in. Names appear after a miss.";
   $("lock-note").classList.toggle("second", named);
   $("lock-btn").disabled = state.selected < 0;
-  $("lock-btn").textContent = state.selected < 0 ? "Lock in answer" : `Lock in ${LETTERS[state.selected]}`;
+  $("lock-btn").textContent = state.selected < 0 ? "Lock in" : `Lock in ${LETTERS[state.selected]}`;
 
   $("result").hidden = !finished;
-  if (!finished) return;
+  if (finished) renderPlacard(a);
+}
 
-  const wiki = state.options.find((o) => o.animal === a)?.wiki;
-  $("result-head").textContent = !won() ? "Not quite. Today's animal was:"
-    : state.picks.length === 1 ? "Correct, first try! 🎉" : "Got it on the second try!";
-  $("result-head").className = `result-head ${won() ? "win" : "loss"}`;
+function renderPlacard(a) {
+  $("verdict").textContent = !won() ? "Misidentified"
+    : state.picks.length === 1 ? "Correctly identified · first try" : "Correctly identified · second try";
+  $("verdict").className = `verdict ${won() ? "win" : "loss"}`;
   $("answer-common").textContent = a.common;
   $("answer-sci").textContent = a.scientific;
 
-  const dl = $("details");
-  dl.replaceChildren();
-  for (const d of DETAILS) {
-    const dt = document.createElement("dt");
-    dt.textContent = d.label;
-    const dd = document.createElement("dd");
-    dd.textContent = a[d.key];
-    if (d.taxon) dd.classList.add("taxon");
-    dl.append(dt, dd);
+  const tax = $("taxonomy");
+  tax.replaceChildren();
+  [a.class, a.order, a.family].forEach((t, i) => {
+    if (i) tax.append(el("span", "sep", "›"));
+    tax.append(el("span", "", t));
+  });
+
+  const status = $("status");
+  status.hidden = !IUCN[a.status];
+  if (IUCN[a.status]) {
+    status.className = `status s-${a.status}`;
+    status.replaceChildren(el("b", "", a.status), el("span", "", IUCN[a.status]));
+    status.title = "IUCN Red List category";
   }
 
-  $("answer-extract").textContent = wiki?.extract || "";
-  $("answer-link").href = wiki?.url ||
-    `https://en.wikipedia.org/wiki/${encodeURIComponent((a.wiki || a.scientific).replace(/ /g, "_"))}`;
+  $("diet").textContent = a.diet;
+  $("size").textContent = a.size;
+
+  const facts = $("facts");
+  facts.replaceChildren(...(a.facts || []).map((f) => el("li", "", f)));
+  $("facts-box").hidden = !a.facts?.length;
+
+  const map = $("range-map");
+  $("region").textContent = a.region;
+  $("range").classList.toggle("has-map", Boolean(a.map));
+  $("map-credit").hidden = !a.map;
+  if (a.map) {
+    map.alt = `Range map of the ${a.common}`;
+    map.onerror = () => { $("range").classList.remove("has-map"); $("map-credit").hidden = true; };
+    map.src = a.map;
+  } else {
+    map.removeAttribute("src");
+  }
+
+  $("answer-link").href = wikiUrl(a);
 }
 
 function renderStats() {
@@ -317,10 +331,10 @@ function shareText() {
   const a = answer().scientific;
   const marks = state.picks.map((p) => (p === a ? "🟩" : "🟥")).join("");
   const streak = currentStreak();
-  const line = !won() ? "Missed it"
-    : state.picks.length === 1 ? "Photos only, first try" : "Second try, with names";
+  const line = !won() ? "Misidentified"
+    : state.picks.length === 1 ? "Identified from photos alone" : "Identified on the second try";
   const url = location.origin + location.pathname;
-  return `Binomen #${state.puzzle.number} ${marks}\n${a}\n${line}${won() && streak > 1 ? ` · 🔥 ${streak}-day streak` : ""}\n${url}`;
+  return `Binomen · Exhibit No. ${state.puzzle.number} ${marks}\n${a}\n${line}${won() && streak > 1 ? ` · 🔥 ${streak}-day streak` : ""}\n${url}`;
 }
 
 async function share() {
@@ -341,11 +355,11 @@ async function share() {
 
 let toastTimer;
 function toast(msg) {
-  const el = $("toast");
-  el.textContent = msg;
-  el.classList.add("show");
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 2000);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2000);
 }
 
 function startCountdown() {
@@ -363,9 +377,18 @@ function startCountdown() {
 
 // ---------------------------------------------------------------- start
 
+async function loadAnimals() {
+  const getJSON = async (path) => {
+    const res = await fetch(DATA_DIR + path);
+    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+    return res.json();
+  };
+  const { files } = await getJSON("index.json");
+  return (await Promise.all(files.map(getJSON))).flat();   // manifest order keeps the daily order stable
+}
+
 async function main() {
-  const res = await fetch("data/animals.json");
-  state.animals = await res.json();
+  state.animals = await loadAnimals();
 
   const params = new URLSearchParams(location.search);
   const override = parseISODate(params.get("date"));
@@ -382,27 +405,26 @@ async function main() {
   // Options: the saved ones when resuming (so a reload shows the same four), otherwise today's pick.
   const bySci = new Map(state.animals.map((a) => [a.scientific, a]));
   const savedAnimals = resume ? (saved.options || []).map((s) => bySci.get(s)) : [];
-  let animals, spares;
-  if (savedAnimals.length === 4 && savedAnimals.every(Boolean)) {
-    animals = savedAnimals;
-    spares = [];
+  if (savedAnimals.length === 4 && savedAnimals.every(Boolean) && savedAnimals.includes(answer())) {
+    state.options = savedAnimals;
   } else {
-    ({ options: animals, spares } = pickOptions(state.puzzle.number, answer(), state.animals));
+    const { options, spares } = pickOptions(state.puzzle.number, answer(), state.animals);
+    // Every animal should have a stored photo; swap in a relative for any that doesn't.
+    state.options = options.map((a) => (a.photo || a === answer() ? a : spares.find((s) => s.photo && !options.includes(s)) || a));
   }
   if (resume) state.picks = Array.isArray(saved.picks) ? saved.picks.slice(0, MAX_TRIES) : [];
 
-  $("puzzle-no").textContent = `No. ${state.puzzle.number}${override ? " (preview)" : ""}`;
+  $("puzzle-no").textContent = `Exhibit No. ${String(state.puzzle.number).padStart(3, "0")}${override ? " · preview" : ""}`;
   $("puzzle-date").textContent = new Date(date.y, date.m - 1, date.d)
     .toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   $("sci-name").textContent = answer().scientific;
-
-  state.options = await resolveOptions(animals, spares);
   save();
 
   // Events
   $("lock-btn").addEventListener("click", lockIn);
   document.addEventListener("keydown", (e) => {
     if (document.querySelector("dialog[open]") || e.target.closest?.("input, textarea")) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const n = "1234".indexOf(e.key) >= 0 ? "1234".indexOf(e.key) : "abcd".indexOf(e.key.toLowerCase());
     if (e.key.length === 1 && n >= 0) select(n);
     else if (e.key === "Enter" && state.selected >= 0 && !done()) { e.preventDefault(); lockIn(); }
@@ -430,5 +452,5 @@ async function main() {
 
 main().catch((err) => {
   console.error(err);
-  $("loading").textContent = "Couldn't load today's animal. Please refresh the page.";
+  $("loading").textContent = "The gallery couldn't be opened. Please refresh the page.";
 });

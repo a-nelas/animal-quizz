@@ -1,0 +1,13 @@
+{
+  "files": [
+    "mammals-carnivores.json",
+    "mammals-hoofed.json",
+    "mammals-other.json",
+    "birds-water.json",
+    "birds-land.json",
+    "reptiles.json",
+    "amphibians.json",
+    "fish.json",
+    "invertebrates.json"
+  ]
+}

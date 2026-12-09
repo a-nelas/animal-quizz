@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Binomen · the daily animal scientific-name quiz</title>
+  <meta name="description" content="One animal a day. You get its scientific name; guess the common name in six tries.">
+  <meta name="theme-color" content="#f4efe3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141a16" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦎</text></svg>">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn" id="help-btn" type="button" aria-label="How to play">?</button>
+    <div class="brand">
+      <h1>Binomen</h1>
+      <p class="tagline">the daily animal scientific-name quiz</p>
+    </div>
+    <button class="icon-btn" id="stats-btn" type="button" aria-label="Statistics">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 20h3v-8H4v8zm6.5 0h3V4h-3v16zM17 20h3v-12h-3v12z"/></svg>
+    </button>
+  </header>
+
+  <main id="game" class="game" hidden>
+    <p class="meta"><span id="puzzle-no"></span> · <span id="puzzle-date"></span></p>
+
+    <figure class="photo" id="photo">
+      <div class="photo-frame">
+        <img id="photo-img" alt="Blurred photo of today's animal" decoding="async">
+        <div class="photo-empty" id="photo-empty">Photo unavailable</div>
+      </div>
+      <figcaption id="photo-caption">The photo sharpens with every wrong guess.</figcaption>
+    </figure>
+
+    <section class="specimen" aria-labelledby="sci-name">
+      <p class="label">Today's specimen</p>
+      <h2 id="sci-name" class="sci"></h2>
+    </section>
+
+    <section class="hints" aria-label="Hints">
+      <dl id="hint-list"></dl>
+    </section>
+
+    <form id="guess-form" class="guess-form" autocomplete="off">
+      <div class="combo">
+        <label for="guess-input" class="sr-only">Common name</label>
+        <input id="guess-input" type="text" placeholder="Type a common name…" spellcheck="false"
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions">
+        <ul id="suggestions" class="suggestions" role="listbox" hidden></ul>
+      </div>
+      <button type="submit" class="btn primary">Guess</button>
+    </form>
+    <div class="form-foot">
+      <span id="tries-left" aria-live="polite"></span>
+      <button type="button" id="skip-btn" class="link-btn">Skip (reveal a hint)</button>
+    </div>
+
+    <ol id="guess-list" class="guess-list" aria-label="Your guesses"></ol>
+
+    <section id="result" class="result" hidden aria-live="polite">
+      <p class="result-head" id="result-head"></p>
+      <p class="answer"><strong id="answer-common"></strong> <em id="answer-sci"></em></p>
+      <p class="extract" id="answer-extract"></p>
+      <p><a id="answer-link" target="_blank" rel="noopener">Read more on Wikipedia →</a></p>
+      <div class="result-actions">
+        <button type="button" id="share-btn" class="btn primary">Share result</button>
+        <button type="button" id="result-stats-btn" class="btn">Statistics</button>
+      </div>
+      <p class="next">Next animal in <span id="countdown">--:--:--</span></p>
+    </section>
+  </main>
+
+  <p id="loading" class="loading">Loading today's animal…</p>
+
+  <footer class="footer">
+    <p>A new animal every day at local midnight. Photos and descriptions from
+      <a href="https://en.wikipedia.org/" target="_blank" rel="noopener">Wikipedia</a> (CC BY-SA).</p>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="help-dialog" class="dialog">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <h2>How to play</h2>
+    <p>Each day there is one animal. You see its <em>scientific name</em>; guess its <strong>common name</strong> in six tries.</p>
+    <ul>
+      <li>Every guess must be an animal from the game's list; start typing and pick a suggestion.</li>
+      <li>Each guess shows how close it is in the tree of life:
+        <span class="chip hit">Class</span> <span class="chip hit">Order</span> <span class="chip miss">Family</span>
+        means your guess shares the answer's class and order, but not its family.</li>
+      <li>Each wrong guess (or skip) unlocks a hint: class, order, family, region, then the first letter, and the photo gets sharper.</li>
+    </ul>
+    <p class="example">Example: <em>Vulpes vulpes</em> is the <strong>Red fox</strong>.
+      <em>Vulpes</em> is the genus, <em>vulpes</em> the species.</p>
+    <p>Everyone gets the same animal on the same day. Come back tomorrow for a new one!</p>
+  </dialog>
+
+  <dialog id="stats-dialog" class="dialog">
+    <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+    <h2>Statistics</h2>
+    <div class="stat-grid">
+      <div><span id="st-played">0</span><small>Played</small></div>
+      <div><span id="st-winpct">0</span><small>Win %</small></div>
+      <div><span id="st-streak">0</span><small>Current streak</small></div>
+      <div><span id="st-max">0</span><small>Max streak</small></div>
+    </div>
+    <h3>Guess distribution</h3>
+    <div id="dist" class="dist"></div>
+  </dialog>
+</body>
+</html>

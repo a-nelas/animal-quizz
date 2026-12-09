@@ -261,7 +261,7 @@
 {"scientific":"Cyanistes caeruleus","common":"Eurasian blue tit","class":"Aves","order":"Passeriformes","family":"Paridae","region":"Europe and western Asia"},
 {"scientific":"Troglodytes troglodytes","common":"Eurasian wren","class":"Aves","order":"Passeriformes","family":"Troglodytidae","region":"Europe, Asia and North Africa"},
 {"scientific":"Mimus polyglottos","common":"Northern mockingbird","class":"Aves","order":"Passeriformes","family":"Mimidae","region":"North America"},
-{"scientific":"Taeniopygia guttata","common":"Zebra finch","class":"Aves","order":"Passeriformes","family":"Estrildidae","region":"Australia"},
+{"scientific":"Taeniopygia castanotis","common":"Australian zebra finch","class":"Aves","order":"Passeriformes","family":"Estrildidae","region":"Australia"},
 
 {"scientific":"Crocodylus niloticus","common":"Nile crocodile","class":"Reptilia","order":"Crocodilia","family":"Crocodylidae","region":"Sub-Saharan Africa"},
 {"scientific":"Crocodylus porosus","common":"Saltwater crocodile","class":"Reptilia","order":"Crocodilia","family":"Crocodylidae","region":"Indo-Pacific coasts"},
